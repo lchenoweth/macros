@@ -111,6 +111,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--text)}
 .empty{font-size:14px;color:var(--muted);padding:6px 0 2px}
 .row-btns{display:flex;align-items:center;gap:6px}
 .emptyrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.quickrow{display:flex;justify-content:center;margin:-4px 0 14px}
+.quickrow .btn{min-height:44px}
+.qa-check{display:flex;align-items:center;gap:10px;margin:6px 0 4px;font-weight:600;font-size:15px}
+.qa-check input{width:22px;height:22px;accent-color:var(--pink)}
 .linkbtn{min-height:40px;padding:0 4px;border:0;background:transparent;color:var(--pink);font:700 14px var(--body)}
 .addslot{display:block;margin-top:8px}
 .skipbox{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--chip);border-radius:14px;padding:10px 12px;font-size:14px;color:var(--muted)}
@@ -270,7 +274,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--text)}
 'use strict';
 
 /* ================= CONSTANTS ================= */
-var APP_VERSION = '1.7.0';
+var APP_VERSION = '1.8.0';
 var CREATINE = {id:'creatine', name:'Creatine (Muscle Feast)', serving:'1 tablet', cat:'Shakes & Coffee', cal:8.3, p:0, c:2, f:0, servings:null, calAuto:false, step:1, unit:'tablet', units:'tablets', dailyQty:3};
 var DAILY_IDS = ['coffee','creatine'];
 var KEY = 'macroPlanner.v1';
@@ -869,6 +873,7 @@ function renderToday(){
     '<button class="navbtn" data-act="nextDay" aria-label="Next day">›</button></div>'+
     (isToday ? '' : '<button class="btn outline sm todaylink" data-act="goToday">Back to Today</button>')+'</div>';
   h += budgetHTML(d);
+  h += '<div class="quickrow"><button class="btn outline sm" data-act="quickAdd">+ Quick add macros</button></div>';
   h += dinnerHTML(d);
   h += ideasHTML(d);
   mealsOf(d).forEach(function(m){ h += mealHTML(d, m); });
@@ -1014,7 +1019,8 @@ function openPicker(where){
   var title = where==='dinner' ? 'Pick dinner recipe' : where==='side' ? 'Add a dinner side' : 'Add to '+mealLabel(where);
   var h = '<input id="pickSearch" class="search" type="search" placeholder="Search your library" autocomplete="off">'+
     '<div class="chips" id="pickChips" style="margin-top:10px"></div><div id="pickList"></div>'+
-    '<button class="btn outline wide" style="margin-top:12px" data-act="newFrom">+ New item</button>';
+    '<button class="btn outline wide" style="margin-top:12px" data-act="newFrom">+ New item</button>'+
+    (where==='dinner' ? '' : '<button class="btn wide" style="margin-top:8px" data-act="quickFrom">Quick add (not saved to library)</button>');
   openSheet(title, h);
   renderPicker();
 }
@@ -1134,6 +1140,63 @@ function applySharedDinner(info){
   if(sg && sg.q) d.dinner.qty = r2(sg.q);
   ui.ideaPage = 0; save(); closeSheet(); render();
   toast(info.name+' set · '+fQ(d.dinner.qty)+' serving'+(d.dinner.qty===1?'':'s')+(added?' · saved to library':''));
+}
+
+/* ================= QUICK ADD ================= */
+function defaultQuickMeal(d){
+  var h = new Date().getHours();
+  var k = h < 10 ? 'breakfast' : h < 14 ? 'lunch' : 'snacks';
+  return d.skipped && d.skipped[k] ? 'snacks' : k;
+}
+function openQuickAdd(where){
+  var d = ensureDay(ui.dayKey);
+  where = where || defaultQuickMeal(d);
+  ui.sheet = {type:'quick'};
+  var opts = mealsOf(d).map(function(m){ return [m.key, m.label]; }).concat([['side','Dinner side']]);
+  var h = '<p class="hint" style="margin:0 0 14px">For a one-off, like a bite of pizza or a restaurant guess. It counts toward today but isn’t saved to your library.</p>'+
+    '<div class="field"><label>What was it? (optional)</label><input id="qa_name" type="text" placeholder="e.g. Slice of pizza" autocomplete="off"></div>'+
+    '<div class="grid4">'+
+    '<div class="field"><label>Calories</label><input id="qa_cal" class="qa" type="number" inputmode="decimal" step="any" placeholder="auto"></div>'+
+    '<div class="field"><label>Protein (g)</label><input id="qa_p" class="qa" type="number" inputmode="decimal" step="any" placeholder="0"></div>'+
+    '<div class="field"><label>Carbs (g)</label><input id="qa_c" class="qa" type="number" inputmode="decimal" step="any" placeholder="0"></div>'+
+    '<div class="field"><label>Fat (g)</label><input id="qa_f" class="qa" type="number" inputmode="decimal" step="any" placeholder="0"></div></div>'+
+    '<div class="calc" id="qa_hint"></div>'+
+    '<div class="field"><label>Add to</label><select id="qa_where">'+opts.map(function(o){ return '<option value="'+o[0]+'"'+(o[0]===where?' selected':'')+'>'+esc(o[1])+'</option>'; }).join('')+'</select></div>'+
+    '<label class="qa-check"><input id="qa_eaten" type="checkbox" checked> Already ate it</label>'+
+    '<label class="qa-check"><input id="qa_save" type="checkbox"> Also save to my library</label>'+
+    '<button class="btn primary wide" style="margin-top:12px" data-act="quickSave">Add</button>';
+  openSheet('Quick add', h);
+  updateQuickHint();
+}
+function updateQuickHint(){
+  var el = document.getElementById('qa_hint'); if(!el) return;
+  var cal = num(document.getElementById('qa_cal').value);
+  var p = num(document.getElementById('qa_p').value)||0, c = num(document.getElementById('qa_c').value)||0, f = num(document.getElementById('qa_f').value)||0;
+  el.textContent = cal===null ? (p||c||f ? 'Calories will be '+fG(autoCal(p,c,f))+' (auto)' : '') : '';
+}
+function saveQuickAdd(){
+  var p = r1(num(document.getElementById('qa_p').value)||0), c = r1(num(document.getElementById('qa_c').value)||0), f = r1(num(document.getElementById('qa_f').value)||0);
+  var calIn = num(document.getElementById('qa_cal').value);
+  var cal = calIn===null ? autoCal(p,c,f) : r1(calIn);
+  if(!(cal > 0) && !p && !c && !f){ toast('Enter calories or macros'); return; }
+  var name = document.getElementById('qa_name').value.trim() || 'Quick add';
+  var where = document.getElementById('qa_where').value;
+  var eaten = document.getElementById('qa_eaten').checked, keep = document.getElementById('qa_save').checked;
+  var it;
+  if(keep){
+    it = {id:uid(), name:name, serving:'1 serving', cat:'Snacks', cal:cal, p:p, c:c, f:f, servings:null, calAuto:calIn===null};
+    S.library.push(it);
+  } else {
+    it = {id:null, name:name, serving:'', cat:'Quick add', cal:cal, p:p, c:c, f:f};
+  }
+  var d = ensureDay(ui.dayKey), e = makeEntry(it, 1);
+  if(!keep){ e.itemId = null; e.quick = true; }
+  e.eaten = eaten;
+  if(where==='side') d.sides.push(e);
+  else { if(!Array.isArray(d.meals[where])) d.meals[where] = []; d.meals[where].push(e); if(d.skipped) d.skipped[where] = false; }
+  ui.ideaPage = 0;
+  save(); closeSheet(); render();
+  toast(name+' → '+whereLabel(where)+(keep?' · saved to library':''));
 }
 
 /* ================= CUSTOM PORTIONS ================= */
@@ -1282,6 +1345,9 @@ var handlers = {
   openItem: function(b){ openItemSheet(b.dataset.id); },
   libCat: function(b){ ui.libCat = b.dataset.cat; renderLibrary(); },
   addTo: function(b){ var it=getItem(ui.sheet.id), w=b.dataset.where, q=readAmt('add_amt'); if(q===null) return; closeSheet(); if(it) addToDay(w, it, q); },
+  quickAdd: function(){ openQuickAdd(); },
+  quickFrom: function(){ var w = ui.sheet && ui.sheet.where; openQuickAdd(w==='side' ? 'side' : w); },
+  quickSave: saveQuickAdd,
   qtyEdit: function(b){ openQtySheet(b.dataset.where, b.dataset.uid); },
   qChip: function(b){ var inp=document.getElementById(b.dataset.for); if(inp){ inp.value=b.dataset.q; updateQtyPrev(b.dataset.for); } },
   qtySet: function(){
@@ -1343,6 +1409,7 @@ document.addEventListener('input', function(e){
   else if(t.id==='pickSearch' && ui.sheet){ ui.sheet.q = t.value; renderPicker(); }
   else if(t.classList && t.classList.contains('mf')) updateCalcHint();
   else if(t.classList && t.classList.contains('qamt')) updateQtyPrev(t.id);
+  else if(t.classList && t.classList.contains('qa')) updateQuickHint();
 });
 document.addEventListener('change', function(e){
   var t = e.target, path = t.dataset && t.dataset.path; if(!path) return;
