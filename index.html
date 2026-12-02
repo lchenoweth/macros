@@ -274,7 +274,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--text)}
 'use strict';
 
 /* ================= CONSTANTS ================= */
-var APP_VERSION = '1.8.0';
+var APP_VERSION = '1.9.0';
 var CREATINE = {id:'creatine', name:'Creatine (Muscle Feast)', serving:'1 tablet', cat:'Shakes & Coffee', cal:8.3, p:0, c:2, f:0, servings:null, calAuto:false, step:1, unit:'tablet', units:'tablets', dailyQty:3};
 var DAILY_IDS = ['coffee','creatine'];
 var KEY = 'macroPlanner.v1';
@@ -356,7 +356,7 @@ function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(
 function defaultState(){
   return {
     schema:1,
-    settings:{ targets:{cal:1618,p:142,c:141,f:54}, tol:{cal:50,p:5,c:8,f:4}, start:'2026-10-18', dinnerShare:40, theme:'auto', ideaMode:'day', snackSlots:1, postDefault:true },
+    settings:{ targets:{cal:1618,p:142,c:141,f:54}, tol:{cal:50,p:5,c:8,f:4}, start:'2026-10-18', dinnerShare:40, theme:'auto', ideaMode:'day', snackSlots:1, postDefault:true, dinnerFirst:true },
     library:[JSON.parse(JSON.stringify(COFFEE))],
     days:{}
   };
@@ -446,6 +446,16 @@ function dayTotals(d, opt){
 }
 function eatenTotals(d){ return sumEntries(allEntries(d).filter(function(e){ return e.eaten; })); }
 function openMeals(d){ return planKeys(d).filter(function(m){ return !d.skipped[m] && (d.meals[m]||[]).length===0; }); }
+function dinnerFirst(){ return S.settings.dinnerFirst !== false; }
+// Wing-it mode: while dinner isn't set (or skipped), meal ideas leave room for it.
+var DINNER_W = 40;
+function dinnerReserveW(d){ return (!dinnerFirst() && !d.dinner && !(d.skipped && d.skipped.dinner)) ? DINNER_W : 0; }
+function planBase(d, open){
+  var base = subM(S.settings.targets, dayTotals(d)), r = dinnerReserveW(d);
+  if(!r) return base;
+  var w = open.reduce(function(s,m){ return s+wt(m); }, 0);
+  return w ? scaleM(base, w/(w+r)) : base;
+}
 
 function status(m, planned){
   var T = S.settings.targets[m], tol = S.settings.tol[m];
@@ -520,9 +530,9 @@ function dinnerSuggestion(d){
 /* ================= MEAL IDEAS ================= */
 function mealTarget(d, meal){
   var left = subM(S.settings.targets, dayTotals(d));
-  var open = openMeals(d);
-  if(open.length===1 && open[0]===meal) return {t:clampM(left), left:left, closing:true};
-  var w = open.reduce(function(s,m){ return s+wt(m); }, 0) || 1;
+  var open = openMeals(d), r = dinnerReserveW(d);
+  if(open.length===1 && open[0]===meal && !r) return {t:clampM(left), left:left, closing:true};
+  var w = (open.reduce(function(s,m){ return s+wt(m); }, 0) + r) || 1;
   return {t:clampM(scaleM(left, wt(meal)/w)), left:left, closing:false};
 }
 var comboCache = {sig:null, data:null};
@@ -588,7 +598,7 @@ function buildIdeas(meal, tgt, left){
 /* ================= WHOLE-DAY PLAN ================= */
 function planSig(d){
   var t = dayTotals(d);
-  return [t.cal,t.p,t.c,t.f].join(',')+'|'+openMeals(d).join(',')+'|'+
+  return [t.cal,t.p,t.c,t.f].join(',')+'|'+openMeals(d).join(',')+'|r'+dinnerReserveW(d)+'|'+
     S.library.map(function(i){ return i.id+':'+i.cat+':'+i.cal+':'+i.p+':'+i.c+':'+i.f; }).join(';')+'|'+
     JSON.stringify(S.settings.targets)+JSON.stringify(S.settings.tol);
 }
@@ -604,7 +614,7 @@ function planKey(picks, open){ return open.map(function(m){ return m+'='+(picks[
 function sumW(list){ return list.reduce(function(s,m){ return s+wt(m); }, 0) || 1; }
 
 function genPlan(d, avoid){
-  var open = openMeals(d), base = subM(S.settings.targets, dayTotals(d)), results = [];
+  var open = openMeals(d), base = planBase(d, open), results = [];
   for(var t=0; t<12; t++){
     var picks = {}, used = {}, rem = base, sum = zero(), empty = 0, fitPen = 0;
     for(var i=0; i<open.length; i++){
@@ -637,7 +647,7 @@ function ensurePlan(d){
   return d.plan;
 }
 function mixMeal(d, meal){
-  var p = ensurePlan(d), open = openMeals(d), base = subM(S.settings.targets, dayTotals(d));
+  var p = ensurePlan(d), open = openMeals(d), base = planBase(d, open);
   var others = zero(), used = {};
   open.forEach(function(m){
     if(m===meal) return;
@@ -690,10 +700,12 @@ function dayPlanHTML(d, open){
   });
   if(any){
     var allHit = MAC.every(function(m){ return status(m, sum[m]).k==='on'; });
-    h += '<div class="proj"><div class="proj-t">'+(allHit?'Projected day ✓ on target':'Projected day')+'</div>'+
+    var rsv = dinnerReserveW(d) ? subM(S.settings.targets, sum) : null;
+    if(rsv) h += '<div class="aim" style="margin-top:10px"><b>Room left for dinner:</b> about '+fInt(Math.max(0,rsv.cal))+' cal · '+fG(Math.max(0,Math.round(rsv.p)))+'P · '+fG(Math.max(0,Math.round(rsv.c)))+'C · '+fG(Math.max(0,Math.round(rsv.f)))+'F</div>';
+    if(!rsv) h += '<div class="proj"><div class="proj-t">'+(allHit?'Projected day ✓ on target':'Projected day')+'</div>'+
       '<div class="proj-v">'+macLine(sum)+'</div><div class="proj-b">'+
-      projBadge('Cal','cal',sum.cal)+projBadge('P','p',sum.p)+projBadge('C','c',sum.c)+projBadge('F','f',sum.f)+'</div></div>'+
-      '<div class="ideas-actions"><button class="btn" data-act="planMixAll">'+MIX_ICON+'Mix up all</button>'+
+      projBadge('Cal','cal',sum.cal)+projBadge('P','p',sum.p)+projBadge('C','c',sum.c)+projBadge('F','f',sum.f)+'</div></div>';
+    h += '<div class="ideas-actions"><button class="btn" data-act="planMixAll">'+MIX_ICON+'Mix up all</button>'+
       '<button class="btn primary" data-act="planAddAll">Add all</button></div>';
   }
   return h;
@@ -743,7 +755,18 @@ function entryHTML(e, where){
 }
 
 function dinnerHTML(d){
-  var h = '<section class="card dinner"><div class="card-h"><h2>Dinner</h2><span class="tag">Plan first</span></div>';
+  var first = dinnerFirst();
+  var h = '<section class="card'+(first?' dinner':'')+'"><div class="card-h"><h2>Dinner</h2>'+(first?'<span class="tag">Plan first</span>':(d.dinner?'':'<button class="addbtn" data-act="pick" data-where="dinner">+ Add</button>'))+'</div>';
+  if(!d.dinner && !first){
+    if(d.skipped && d.skipped.dinner){
+      h += '<div class="skipbox"><span>No dinner today</span><button class="btn sm" data-act="unskip" data-meal="dinner">Undo</button></div>';
+    } else {
+      h += '<div class="emptyrow"><span class="empty">Not planned yet. Meal ideas leave room for it.</span><button class="linkbtn" data-act="skip" data-meal="dinner">Skip today</button></div>';
+      h += '<button class="linkbtn" data-act="pasteDinner">Paste dinner from a text</button>';
+    }
+    if(d.sides.length){ h += '<div class="subhead">Sides</div>'; d.sides.forEach(function(e){ h += entryHTML(e,'sides'); }); }
+    return h + '</section>';
+  }
   if(!d.dinner){
     h += '<button class="btn primary wide" data-act="pick" data-where="dinner">+ Pick a recipe</button>';
     h += '<button class="btn outline wide" style="margin-top:8px" data-act="pasteDinner">Paste dinner from a text</button>';
@@ -787,7 +810,7 @@ function dinnerHTML(d){
 }
 
 function ideasHTML(d){
-  if(!d.dinner) return '';
+  if(!d.dinner && dinnerFirst()) return '';
   var open = openMeals(d);
   var h = '<section class="card ideas"><div class="card-h"><h2>Meal ideas</h2><span class="tag ghost">From your library</span></div>';
   var t = dayTotals(d);
@@ -841,6 +864,7 @@ function ideasHTML(d){
 }
 
 function mealLabel(k){
+  if(k==='dinner') return 'Dinner';
   var mm = /^snacks(\d+)$/.exec(k); if(mm) return 'Snack '+mm[1];
   for(var i=0;i<MEALS.length;i++) if(MEALS[i].key===k) return MEALS[i].label; return k;
 }
@@ -874,9 +898,14 @@ function renderToday(){
     (isToday ? '' : '<button class="btn outline sm todaylink" data-act="goToday">Back to Today</button>')+'</div>';
   h += budgetHTML(d);
   h += '<div class="quickrow"><button class="btn outline sm" data-act="quickAdd">+ Quick add macros</button></div>';
-  h += dinnerHTML(d);
-  h += ideasHTML(d);
-  mealsOf(d).forEach(function(m){ h += mealHTML(d, m); });
+  if(dinnerFirst()){
+    h += dinnerHTML(d);
+    h += ideasHTML(d);
+    mealsOf(d).forEach(function(m){ h += mealHTML(d, m); });
+  } else {
+    h += ideasHTML(d);
+    mealsOf(d).forEach(function(m){ if(m.key==='post') h += dinnerHTML(d); h += mealHTML(d, m); });
+  }
   document.getElementById('screen-today').innerHTML = h;
 }
 
@@ -953,6 +982,12 @@ function renderTargets(){
     '<button class="'+(st.postDefault!==false?'on':'')+'" data-act="postDefault" data-v="1">Include</button>'+
     '<button class="'+(st.postDefault===false?'on':'')+'" data-act="postDefault" data-v="0">Leave off</button></div></div>'+
     '<p class="hint" style="margin-top:0">Applies to days you haven’t opened yet. You can still add a snack or skip post-workout on any day.</p></section>';
+  h += '<section class="card"><div class="card-h"><h2>Dinner</h2></div><div class="seg">'+
+    '<button class="'+(st.dinnerFirst!==false?'on':'')+'" data-act="dinnerFirst" data-v="1">Plan dinner first</button>'+
+    '<button class="'+(st.dinnerFirst===false?'on':'')+'" data-act="dinnerFirst" data-v="0">Wing it</button></div>'+
+    '<p class="hint" style="margin-top:8px">'+(st.dinnerFirst===false
+      ? 'Wing it: meal ideas show any time and leave room for dinner. Add dinner whenever you know it, or skip it.'
+      : 'Plan dinner first: set dinner, then meal ideas fill in the rest of your day.')+'</p></section>';
   h += '<section class="card"><div class="card-h"><h2>Dinner share</h2></div>'+fieldN('Dinner % of what’s left (while other meals are open)','dinnerShare',st.dinnerShare,1)+
     '<p class="hint" style="margin-top:0">Used for the suggested dinner portion. Once every other meal is planned or skipped, the suggestion closes out your whole day.</p></section>';
   h += '<section class="card"><div class="card-h"><h2>Appearance</h2></div><div class="seg">'+
@@ -1339,6 +1374,7 @@ var handlers = {
     d.skipped[meal] = false; ui.ideaMeal = null; ui.ideaPage = 0;
     save(); render(); toast('Added to '+mealLabel(meal));
   },
+  dinnerFirst: function(b){ S.settings.dinnerFirst = b.dataset.v==='1'; save(); renderTargets(); toast(S.settings.dinnerFirst ? 'Dinner first is on' : 'Wing it mode is on'); },
   skip: function(b){ var d=ensureDay(ui.dayKey); d.skipped[b.dataset.meal]=true; ui.ideaMeal=null; ui.ideaPage=0; save(); render(); toast(mealLabel(b.dataset.meal)+' skipped'); },
   unskip: function(b){ var d=ensureDay(ui.dayKey); d.skipped[b.dataset.meal]=false; save(); render(); },
   newItem: function(){ openItemSheet(null, {cat: ui.libCat!=='All' ? ui.libCat : 'Snacks'}); },
