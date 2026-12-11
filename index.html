@@ -115,6 +115,18 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--text)}
 .quickrow .btn{min-height:44px}
 .qa-check{display:flex;align-items:center;gap:10px;margin:6px 0 4px;font-weight:600;font-size:15px}
 .qa-check input{width:22px;height:22px;accent-color:var(--pink)}
+.split{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.12)}
+.split-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.split-top .mac-name{font-size:12px}
+.split-goal{font-size:12px;color:rgba(255,255,255,.55)}
+.sbar{display:flex;height:12px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.12)}
+.sbar span{display:block;height:100%}
+.sp{background:#E25C7B}.sc{background:#F7C9D4}.sf{background:#8E8285}
+.slegend{display:flex;justify-content:space-between;margin-top:8px;font-size:13px;color:rgba(255,255,255,.85)}
+.slegend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.slegend b{color:#fff}
+.slegend small{color:rgba(255,255,255,.5);font-size:11px;margin-left:3px}
+.split-empty{font-size:13px;color:rgba(255,255,255,.55)}
 .linkbtn{min-height:40px;padding:0 4px;border:0;background:transparent;color:var(--pink);font:700 14px var(--body)}
 .addslot{display:block;margin-top:8px}
 .skipbox{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--chip);border-radius:14px;padding:10px 12px;font-size:14px;color:var(--muted)}
@@ -274,7 +286,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--text)}
 'use strict';
 
 /* ================= CONSTANTS ================= */
-var APP_VERSION = '1.9.0';
+var APP_VERSION = '1.10.0';
 var CREATINE = {id:'creatine', name:'Creatine (Muscle Feast)', serving:'1 tablet', cat:'Shakes & Coffee', cal:8.3, p:0, c:2, f:0, servings:null, calAuto:false, step:1, unit:'tablet', units:'tablets', dailyQty:3};
 var DAILY_IDS = ['coffee','creatine'];
 var KEY = 'macroPlanner.v1';
@@ -740,10 +752,27 @@ function budgetHTML(d){
     h += '<div class="mac"><div class="mac-top"><span class="mac-name">'+x[1]+'</span><span class="mac-val"><b>'+fG(Math.round(t[m]))+'</b> / '+fG(tg)+'g &nbsp;'+statusBadge(st,'g')+'</span></div>';
     h += '<div class="bar"><div class="band" style="left:'+lo+'%;width:'+(hi-lo)+'%"></div><div class="fill '+st.k+'" style="width:'+pct+'%"></div><div class="tick" style="left:calc('+(tg/scale*100)+'% - 1px)"></div></div></div>';
   });
+  h += splitHTML(t, T);
   h += '<div class="eatenline">Eaten so far: '+macLine(e)+'</div></section>';
   return h;
 }
 
+function macroPct(m){
+  var pc = (m.p||0)*4, cc = (m.c||0)*4, fc = (m.f||0)*9, tot = pc+cc+fc;
+  if(tot <= 0) return null;
+  var p = Math.round(pc/tot*100), c = Math.round(cc/tot*100);
+  return {p:p, c:c, f:Math.max(0, 100-p-c)};
+}
+function splitHTML(t, T){
+  var cur = macroPct(t), goal = macroPct(T);
+  var h = '<div class="split"><div class="split-top"><span class="mac-name">Macro split</span>'+
+    (goal ? '<span class="split-goal">Goal '+goal.p+' / '+goal.c+' / '+goal.f+'</span>' : '')+'</div>';
+  if(!cur) return h + '<div class="split-empty">Add food to see your protein / carb / fat split.</div></div>';
+  h += '<div class="sbar"><span class="sp" style="width:'+cur.p+'%"></span><span class="sc" style="width:'+cur.c+'%"></span><span class="sf" style="width:'+cur.f+'%"></span></div>';
+  function lg(cls, lbl, v, g){ return '<span><i class="'+cls+'"></i>'+lbl+' <b>'+v+'%</b>'+(g!==undefined?'<small>('+g+')</small>':'')+'</span>'; }
+  h += '<div class="slegend">'+lg('sp','Protein',cur.p,goal&&goal.p)+lg('sc','Carbs',cur.c,goal&&goal.c)+lg('sf','Fat',cur.f,goal&&goal.f)+'</div>';
+  return h + '</div>';
+}
 function entryHTML(e, where){
   var m = em(e);
   return '<div class="item'+(e.eaten?' eaten':'')+'">'+
